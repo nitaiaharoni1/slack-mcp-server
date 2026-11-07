@@ -2,6 +2,7 @@ package text
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -1095,5 +1096,44 @@ func TestFilesToTextProcessTextPipeline(t *testing.T) {
 				t.Errorf("ProcessText(FilesToText()) = %q, want %q\n  raw = %q", got, tt.want, raw)
 			}
 		})
+	}
+}
+
+func TestBlocksToTextCountsOnAcrossNestedLists(t *testing.T) {
+	item := func(text string) string {
+		return `{"type": "rich_text_section", "elements": [{"type": "text", "text": "` + text + `"}]}`
+	}
+	list := func(style string, indent int, text string) string {
+		return fmt.Sprintf(`{"type": "rich_text_list", "style": %q, "indent": %d, "elements": [%s]}`, style, indent, item(text))
+	}
+	message := `[{"type": "rich_text", "elements": [` + strings.Join([]string{
+		list("ordered", 0, "a"),
+		list("bullet", 1, "x"),
+		list("ordered", 1, "nested one"),
+		list("ordered", 0, "b"),
+		list("ordered", 1, "nested again"),
+		list("ordered", 0, "c"),
+		item("a section ends the list"),
+		list("ordered", 0, "fresh"),
+		list("bullet", 0, "bullet"),
+		list("ordered", 0, "fresh too"),
+	}, ", ") + `]}]`
+
+	var blocks slack.Blocks
+	if err := json.Unmarshal([]byte(message), &blocks); err != nil {
+		t.Fatal(err)
+	}
+	want := "1. a\n" +
+		"    - x\n" +
+		"    1. nested one\n" +
+		"2. b\n" +
+		"    1. nested again\n" +
+		"3. c\n" +
+		"a section ends the list\n" +
+		"1. fresh\n" +
+		"- bullet\n" +
+		"1. fresh too"
+	if got := BlocksToText(blocks); got != want {
+		t.Fatalf("BlocksToText()\n  got:  %q\n  want: %q", got, want)
 	}
 }

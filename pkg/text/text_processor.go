@@ -186,7 +186,32 @@ func FilesToText(files []slack.File) string {
 func richTextBlockToText(rtb *slack.RichTextBlock) string {
 	var b strings.Builder
 
+	// Slack splits a numbered list at each list nested in it and may send the
+	// parts with no offset, yet it keeps counting when it draws them: 1, 2, 3.
+	reached := map[int]int{} // the number each open numbered list is at, by indent
 	for _, elem := range rtb.Elements {
+		list, isList := elem.(*slack.RichTextList)
+		switch {
+		case !isList:
+			clear(reached)
+		case list.Style != slack.RTEListOrdered:
+			delete(reached, list.Indent)
+		default:
+			if list.Offset == 0 && reached[list.Indent] > 0 {
+				resumed := *list
+				resumed.Offset = reached[list.Indent]
+				elem, list = &resumed, &resumed
+			}
+			reached[list.Indent] = list.Offset + len(list.Elements)
+		}
+		if isList {
+			for indent := range reached {
+				if indent > list.Indent {
+					delete(reached, indent)
+				}
+			}
+		}
+
 		t := richTextElementToText(elem)
 		if t == "" {
 			continue

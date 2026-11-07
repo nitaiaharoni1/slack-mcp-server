@@ -69,6 +69,11 @@ func TestPrepareMarkdown(t *testing.T) {
 			want: rlm + "1. ראשון" + rlm + "\n" + rlm + "2. שני" + rlm + "\n" + rlm + "2.1. פנימי" + rlm + "\n" + rlm + "3. שלישי" + rlm,
 		},
 		{
+			name: "English numbers with nested bullets stay native, and Slack keeps counting",
+			in:   "1. one\n   - inner\n2. two",
+			want: "1. one\n   - inner\n2. two",
+		},
+		{
 			name: "numbering continues across a blank line",
 			in:   "1. א\n\n2. ב",
 			want: rlm + "1. א" + rlm + "\n\n" + rlm + "2. ב" + rlm,

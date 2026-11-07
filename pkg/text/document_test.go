@@ -218,7 +218,7 @@ func TestDocumentBlockRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := ProcessText(BlocksToText(blocks))
-	for _, keep := range []string{"היי <@U1>", "\n---\n", "כותרת", "\n  תת כותרת\n", "\n    • פריט"} {
+	for _, keep := range []string{"היי <@U1>", "\n---\n", "כותרת", "\n  *תת כותרת*\n", "\n    • פריט"} {
 		if !strings.Contains(got, keep) {
 			t.Errorf("lost %q:\n%s", keep, got)
 		}
