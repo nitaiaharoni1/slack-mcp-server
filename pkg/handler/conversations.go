@@ -101,7 +101,36 @@ type addMessageParams struct {
 	broadcast   bool
 	text        string
 	contentType string
+	layout      string
 	blocks      []slack.Block
+}
+
+// layoutDocument sends long markdown as a one-column table: see text.DocumentBlock.
+const layoutDocument = "document"
+
+// checkLayout refuses a layout that cannot apply to the rest of the message.
+func checkLayout(layout, contentType string, blocks []slack.Block) error {
+	switch {
+	case layout == "":
+		return nil
+	case layout != layoutDocument:
+		return fmt.Errorf("layout must be '%s' when set", layoutDocument)
+	case blocks != nil:
+		return errors.New("layout cannot be combined with blocks: send one or the other")
+	case contentType != "text/markdown":
+		return errors.New("layout 'document' takes text/markdown")
+	}
+	return nil
+}
+
+// withSlackDetails adds the reasons Slack gave for refusing a call. The error's
+// own text is only the code, such as invalid_blocks, which names no block.
+func withSlackDetails(err error) error {
+	var resp slack.SlackErrorResponse
+	if errors.As(err, &resp) && len(resp.ResponseMetadata.Messages) > 0 {
+		return fmt.Errorf("%w: %s", err, strings.Join(resp.ResponseMetadata.Messages, "; "))
+	}
+	return err
 }
 
 type addReactionParams struct {
@@ -249,7 +278,7 @@ func (ch *ConversationsHandler) ConversationsAddMessageHandler(ctx context.Conte
 	respChannel, respTimestamp, err := ch.ap(ctx).Slack().PostMessageContext(ctx, params.channel, options...)
 	if err != nil {
 		ch.logger.Error("Slack PostMessageContext failed", zap.Error(err))
-		return nil, err
+		return nil, withSlackDetails(err)
 	}
 
 	toolConfig := os.Getenv("SLACK_MCP_ADD_MESSAGE_MARK")
@@ -278,6 +307,13 @@ func (ch *ConversationsHandler) messageContentOptions(params *addMessageParams) 
 		if params.text != "" {
 			options = append(options, slack.MsgOptionText(params.text, false))
 		}
+	} else if params.layout == layoutDocument {
+		block, err := text.DocumentBlock(params.text)
+		if err != nil {
+			return nil, err
+		}
+		// Blocks alone leave notifications, previews and search with no text.
+		options = append(options, slack.MsgOptionBlocks(block), slack.MsgOptionText(text.MarkdownFallback(params.text), false))
 	} else {
 		switch params.contentType {
 		case "text/plain":
@@ -315,55 +351,14 @@ func (ch *ConversationsHandler) messageContentOptions(params *addMessageParams) 
 	return options, nil
 }
 
-// markdownBlock builds the Slack markdown block for a message body. Slack parses
-// the markdown itself, including headings, lists, tables and dividers.
-// plainTokenRe matches what plain text still turns into elements: mentions,
-// channel and broadcast references, Slack links and bare URLs.
-var plainTokenRe = regexp.MustCompile(`<([@#!])([^>|]+)(?:\|([^>]*))?>|<((?:https?|mailto):[^>|]+)(?:\|([^>]*))?>|https?://[^\s<>\x{200e}\x{200f}]*[^\s<>\x{200e}\x{200f}.,;:!?)\]'"]`)
-
 // plainTextBlock is a rich text block that shows s as written, with its
 // mentions and links working.
 func plainTextBlock(s string) *slack.RichTextBlock {
-	var elems []slack.RichTextSectionElement
-	last := 0
-	for _, m := range plainTokenRe.FindAllStringSubmatchIndex(s, -1) {
-		if m[0] > last {
-			elems = append(elems, slack.NewRichTextSectionTextElement(s[last:m[0]], nil))
-		}
-		group := func(i int) string {
-			if m[2*i] < 0 {
-				return ""
-			}
-			return s[m[2*i]:m[2*i+1]]
-		}
-		switch id := group(2); {
-		case group(1) == "@":
-			elems = append(elems, slack.NewRichTextSectionUserElement(id, nil))
-		case group(1) == "#":
-			elems = append(elems, slack.NewRichTextSectionChannelElement(id, nil))
-		case group(1) == "!" && (id == "here" || id == "channel" || id == "everyone"):
-			elems = append(elems, slack.NewRichTextSectionBroadcastElement(id))
-		case group(1) == "!" && strings.HasPrefix(id, "subteam^"):
-			elems = append(elems, slack.NewRichTextSectionUserGroupElement(strings.TrimPrefix(id, "subteam^")))
-		case group(1) == "!": // a date or another special: its fallback text
-			label := group(3)
-			if label == "" {
-				label = s[m[0]:m[1]]
-			}
-			elems = append(elems, slack.NewRichTextSectionTextElement(label, nil))
-		case group(4) != "":
-			elems = append(elems, slack.NewRichTextSectionLinkElement(group(4), group(5), nil))
-		default:
-			elems = append(elems, slack.NewRichTextSectionLinkElement(s[m[0]:m[1]], "", nil))
-		}
-		last = m[1]
-	}
-	if last < len(s) {
-		elems = append(elems, slack.NewRichTextSectionTextElement(s[last:], nil))
-	}
-	return slack.NewRichTextBlock("", slack.NewRichTextSection(elems...))
+	return slack.NewRichTextBlock("", slack.NewRichTextSection(text.PlainElements(s, nil)...))
 }
 
+// markdownBlock builds the Slack markdown block for a message body. Slack parses
+// the markdown itself, including headings, lists, tables and dividers.
 func markdownBlock(markdown string) (*slack.MarkdownBlock, error) {
 	if strings.TrimSpace(markdown) == "" {
 		return nil, errors.New("text is required")
@@ -2037,6 +2032,11 @@ func (ch *ConversationsHandler) parseParamsToolAddMessage(ctx context.Context, r
 		}
 	}
 
+	layout := request.GetString("layout", "")
+	if err := checkLayout(layout, contentType, blocks); err != nil {
+		return nil, err
+	}
+
 	// Require either text or blocks
 	if msgText == "" && blocks == nil {
 		ch.logger.Error("Message text and blocks both missing")
@@ -2049,6 +2049,7 @@ func (ch *ConversationsHandler) parseParamsToolAddMessage(ctx context.Context, r
 		broadcast:   broadcast,
 		text:        msgText,
 		contentType: contentType,
+		layout:      layout,
 		blocks:      blocks,
 	}, nil
 }

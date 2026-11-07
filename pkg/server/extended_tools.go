@@ -80,6 +80,12 @@ const channelArgDescription = "ID of the channel in format Cxxxxxxxxxx, a user I
 // MessageTextDescription tells callers what the message text supports.
 const MessageTextDescription = "Message text in the content_type format. text/markdown supports headings, **bold**, *italic*, ~~strike~~, `code`, links, bullet, numbered and task lists (nested too), > quotes, code blocks, --- dividers, tables, <@U...> mentions and :emoji:. Up to 12,000 characters. Hebrew and other RTL text needs no marks or special ordering: the server sets each line's direction, also for lists, tables and mentions."
 
+// MessageLayoutDescription tells callers when to ask for the document layout.
+const MessageLayoutDescription = "Set to 'document' for a long structured post, above all in Hebrew: the markdown goes out as a one-column table, the only thing Slack lets a sender align, so right-to-left text really sits on the right. --- starts a new row; the first line gets the first row to itself, which Slack bolds; # headings are bold, ## and deeper indent, lists nest under them, and spacing is added around each row. Supports **bold**, *italic*, ~~strike~~, `code`, links and <@U...>/<!channel> mentions, but not :emoji:, code blocks, tables or > quotes. Up to 10,000 characters and 100 rows. Slack shows a table with borders, so leave this off for short messages. Slack drafts cannot hold a table: preview in a DM to yourself."
+
+// RawBlocksDirectionNote warns that raw blocks skip the handling of right-to-left text.
+const RawBlocksDirectionNote = "Sent exactly as given: no direction marks are added, so prefer text, with layout='document' for long Hebrew."
+
 // messageBodyArgs are the content arguments shared with conversations_add_message.
 func messageBodyArgs() []mcp.ToolOption {
 	return []mcp.ToolOption{
@@ -90,8 +96,11 @@ func messageBodyArgs() []mcp.ToolOption {
 			mcp.DefaultString("text/markdown"),
 			mcp.Description("Content type of the message: 'text/markdown' (default) or 'text/plain', which shows the text as written, with no formatting or :emoji: but with working mentions and links. Ignored when blocks is provided."),
 		),
+		mcp.WithString("layout",
+			mcp.Description(MessageLayoutDescription),
+		),
 		mcp.WithString("blocks",
-			mcp.Description("Raw Slack Block Kit JSON array. Takes precedence over text/content_type for rendering; text becomes the notification fallback."),
+			mcp.Description("Raw Slack Block Kit JSON array. Takes precedence over text/content_type for rendering; text becomes the notification fallback. "+RawBlocksDirectionNote),
 		),
 	}
 }

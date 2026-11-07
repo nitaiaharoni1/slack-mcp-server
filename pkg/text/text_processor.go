@@ -250,9 +250,32 @@ func richTextListToText(l *slack.RichTextList) string {
 	return strings.Join(lines, "\n")
 }
 
+// documentTableToText reads a one-column table as the document it is: a cell's
+// lines stay lines, its indentation stays as spaces, and --- separates the rows.
+// DocumentBlock writes these.
+func documentTableToText(t *slack.TableBlock) string {
+	var rows []string
+	for _, row := range t.Rows {
+		if len(row) == 0 || row[0] == nil {
+			continue
+		}
+		lines := strings.Split(richTextBlockToText(row[0]), "\n")
+		for i, line := range lines {
+			lines[i] = strings.ReplaceAll(stripMarks(line), " ", " ")
+		}
+		if cell := strings.Trim(strings.Join(lines, "\n"), "\n"); strings.TrimSpace(cell) != "" {
+			rows = append(rows, cell)
+		}
+	}
+	return strings.Join(rows, "\n\n---\n\n")
+}
+
 // tableToText writes a table block as a markdown table whose first row is the
 // header. A table with no text in any cell gives nothing.
 func tableToText(t *slack.TableBlock) string {
+	if len(t.Rows) > 0 && len(t.Rows[0]) == 1 {
+		return documentTableToText(t)
+	}
 	var lines []string
 	filled := false
 	for i, row := range t.Rows {

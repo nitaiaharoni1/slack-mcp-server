@@ -204,8 +204,11 @@ func NewMCPServer(registry *provider.Registry, logger *zap.Logger, enabledTools 
 				mcp.DefaultString("text/markdown"),
 				mcp.Description("Content type of the message. Default is 'text/markdown'. Allowed values: 'text/markdown', 'text/plain' (the text as written, with no formatting or :emoji: but with working mentions and links). Ignored when blocks is provided."),
 			),
+			mcp.WithString("layout",
+				mcp.Description(MessageLayoutDescription),
+			),
 			mcp.WithString("blocks",
-				mcp.Description("Raw Slack Block Kit JSON array for rich message formatting (rich_text lists, code blocks, etc.). When provided, this takes precedence over text/content_type for rendering. The text parameter becomes the notification fallback text."),
+				mcp.Description("Raw Slack Block Kit JSON array for rich message formatting (rich_text lists, code blocks, table, etc.). When provided, this takes precedence over text/content_type for rendering. The text parameter becomes the notification fallback text. "+RawBlocksDirectionNote),
 			),
 		), conversationsHandler.ConversationsAddMessageHandler)
 	}

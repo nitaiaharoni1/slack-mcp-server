@@ -103,7 +103,7 @@ func (ch *ConversationsHandler) MessagesUpdateHandler(ctx context.Context, reque
 	channel, newTS, _, err := ch.ap(ctx).Slack().UpdateMessageContext(ctx, params.channel, ts, options...)
 	if err != nil {
 		ch.logger.Error("Slack UpdateMessageContext failed", zap.Error(err))
-		return nil, err
+		return nil, withSlackDetails(err)
 	}
 	return mcp.NewToolResultText(fmt.Sprintf("Updated message in channel %s (ts=%s)", channel, newTS)), nil
 }
@@ -171,7 +171,7 @@ func (ch *ConversationsHandler) MessagesScheduleHandler(ctx context.Context, req
 	channel, scheduledID, err := ch.ap(ctx).Slack().ScheduleMessageContext(ctx, params.channel, strconv.FormatInt(postAt, 10), options...)
 	if err != nil {
 		ch.logger.Error("Slack ScheduleMessageContext failed", zap.Error(err))
-		return nil, err
+		return nil, withSlackDetails(err)
 	}
 	return jsonResult(map[string]any{
 		"channel":              channel,
