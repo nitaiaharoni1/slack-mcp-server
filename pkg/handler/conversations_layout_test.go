@@ -51,6 +51,47 @@ func TestDocumentLayoutSendsATableWithFallbackText(t *testing.T) {
 	}
 }
 
+func TestAnEditLeavesOutTextTooLongForChatUpdate(t *testing.T) {
+	ch := &ConversationsHandler{logger: zap.NewNop()}
+	long := strings.Repeat("word ", maxUpdateTextChars/5+1)
+	for name, params := range map[string]*addMessageParams{
+		"markdown": {text: long, contentType: "text/markdown"},
+		"document": {text: long, contentType: "text/markdown", layout: layoutDocument},
+		"plain":    {text: long, contentType: "text/plain"},
+	} {
+		send := func(updating bool) string {
+			params.updating = updating
+			options, err := ch.messageContentOptions(params)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			_, values, err := slack.UnsafeApplyMsgOptions("token", "C1", "", options...)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if values.Get("blocks") == "" {
+				t.Errorf("%s: no blocks", name)
+			}
+			return values.Get("text")
+		}
+		if got := send(false); got == "" {
+			t.Errorf("%s: a new message lost its fallback text", name)
+		}
+		if got := send(true); got != "" {
+			t.Errorf("%s: an edit kept %d characters of fallback text", name, len(got))
+		}
+	}
+
+	short := &addMessageParams{text: "short", contentType: "text/markdown", updating: true}
+	options, err := ch.messageContentOptions(short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, values, _ := slack.UnsafeApplyMsgOptions("token", "C1", "", options...); values.Get("text") == "" {
+		t.Error("a short edit lost its fallback text")
+	}
+}
+
 func TestWithSlackDetails(t *testing.T) {
 	plain := errors.New("boom")
 	if got := withSlackDetails(plain); got != plain {

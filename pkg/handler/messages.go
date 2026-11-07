@@ -95,6 +95,7 @@ func (ch *ConversationsHandler) MessagesUpdateHandler(ctx context.Context, reque
 	if err != nil {
 		return nil, err
 	}
+	params.updating = true
 	options, err := ch.messageContentOptions(params)
 	if err != nil {
 		return nil, err

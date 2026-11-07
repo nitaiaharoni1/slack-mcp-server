@@ -103,10 +103,16 @@ type addMessageParams struct {
 	contentType string
 	layout      string
 	blocks      []slack.Block
+	updating    bool // an edit: see maxUpdateTextChars
 }
 
 // layoutDocument sends long markdown as a one-column table: see text.DocumentBlock.
 const layoutDocument = "document"
+
+// maxUpdateTextChars is the longest text chat.update takes, even when it is only
+// the fallback next to blocks: above it Slack answers msg_too_long. An edit with
+// blocks and no text gets a fallback Slack writes from the blocks.
+const maxUpdateTextChars = 4000
 
 // checkLayout refuses a layout that cannot apply to the rest of the message.
 func checkLayout(layout, contentType string, blocks []slack.Block) error {
@@ -300,12 +306,17 @@ func (ch *ConversationsHandler) ConversationsAddMessageHandler(ctx context.Conte
 // the message body options shared by posting, editing and scheduling.
 func (ch *ConversationsHandler) messageContentOptions(params *addMessageParams) ([]slack.MsgOption, error) {
 	var options []slack.MsgOption
+	addFallback := func(s string) {
+		if !params.updating || utf8.RuneCountInString(s) <= maxUpdateTextChars {
+			options = append(options, slack.MsgOptionText(s, false))
+		}
+	}
 	if params.blocks != nil {
 		// Raw blocks provided: use them directly. If text is also provided, it
 		// serves as the notification/fallback text.
 		options = append(options, slack.MsgOptionBlocks(params.blocks...))
 		if params.text != "" {
-			options = append(options, slack.MsgOptionText(params.text, false))
+			addFallback(params.text)
 		}
 	} else if params.layout == layoutDocument {
 		block, err := text.DocumentBlock(params.text)
@@ -313,7 +324,8 @@ func (ch *ConversationsHandler) messageContentOptions(params *addMessageParams) 
 			return nil, err
 		}
 		// Blocks alone leave notifications, previews and search with no text.
-		options = append(options, slack.MsgOptionBlocks(block), slack.MsgOptionText(text.MarkdownFallback(params.text), false))
+		options = append(options, slack.MsgOptionBlocks(block))
+		addFallback(text.MarkdownFallback(params.text))
 	} else {
 		switch params.contentType {
 		case "text/plain":
@@ -321,12 +333,14 @@ func (ch *ConversationsHandler) messageContentOptions(params *addMessageParams) 
 				return nil, errors.New("text is required")
 			}
 			body := text.BidiLines(params.text)
-			options = append(options, slack.MsgOptionText(body, false))
 			// Slack formats *, _ and ~ in message text even with mrkdwn off, so
 			// the text also goes in a rich text block, which shows it as written.
 			// Slack refuses a block much longer than a markdown block's limit.
 			if utf8.RuneCountInString(body) <= text.MaxMarkdownChars {
 				options = append(options, slack.MsgOptionBlocks(plainTextBlock(body)))
+				addFallback(body)
+			} else {
+				options = append(options, slack.MsgOptionText(body, false))
 			}
 		case "text/markdown":
 			block, err := markdownBlock(params.text)
@@ -334,7 +348,8 @@ func (ch *ConversationsHandler) messageContentOptions(params *addMessageParams) 
 				return nil, err
 			}
 			// Blocks alone leave notifications, previews and search with no text.
-			options = append(options, slack.MsgOptionBlocks(block), slack.MsgOptionText(text.MarkdownFallback(params.text), false))
+			options = append(options, slack.MsgOptionBlocks(block))
+			addFallback(text.MarkdownFallback(params.text))
 		default:
 			return nil, errors.New("content_type must be either 'text/plain' or 'text/markdown'")
 		}
