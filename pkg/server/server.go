@@ -643,6 +643,8 @@ func (s *MCPServer) ServeHTTP(addr string) *server.StreamableHTTPServer {
 	)
 	return server.NewStreamableHTTPServer(s.server,
 		server.WithEndpointPath("/mcp"),
+		// Hosts that scale to zero lose in-memory sessions; clients would get 404s after a restart.
+		server.WithStateLess(os.Getenv("SLACK_MCP_HTTP_STATELESS") == "true"),
 		server.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
 			ctx = auth.AuthFromRequest(s.logger)(ctx, r)
 
